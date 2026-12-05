@@ -263,9 +263,8 @@ function tick() {
   updatePill(now);
   render(now);
   syncWakeLock();
+  saveSession();
 }
-tick();
-setInterval(tick, 250);
 
 // ---------- Set countdown panel (steppers) ----------
 const setPanel = $("setPanel");
@@ -575,3 +574,54 @@ document.addEventListener("keydown", (e) => {
 let tourSeen = false;
 try { tourSeen = localStorage.getItem(TOUR_KEY) === "1"; } catch (err) {}
 if (!tourSeen) openTour();
+
+// ---------- Remember the session (survives closing the app or restarting the phone) ----------
+const SESSION_KEY = "focusDeskClock.session";
+let lastSaved = "";
+
+function saveSession() {
+  const custom = presets.find((p) => p.name === "Custom");
+  const text = JSON.stringify({
+    mode: mode,
+    presetName: timer.preset.name,
+    customSeconds: custom ? custom.seconds : null,
+    timer: {
+      remainingMs: timer.remainingMs,
+      endAt: timer.endAt,
+      running: timer.running,
+      finished: timer.finished,
+    },
+    sw: { running: sw.running, startedAt: sw.startedAt, elapsedMs: sw.elapsedMs },
+  });
+  if (text === lastSaved) return;          // nothing changed, so don't write again
+  lastSaved = text;
+  try { localStorage.setItem(SESSION_KEY, text); } catch (err) {}
+}
+
+function loadSession() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (err) {}
+  if (!data) return;
+
+  if (data.customSeconds && !presets.find((p) => p.name === "Custom")) {
+    presets.push({ name: "Custom", seconds: data.customSeconds, kind: "focus" });
+  }
+  const p = presets.find((x) => x.name === data.presetName);
+  if (p) {
+    loadPreset(p);
+    if (data.timer) Object.assign(timer, data.timer);
+  }
+  if (data.sw) Object.assign(sw, data.sw);
+  if (["clock", "timer", "stopwatch"].includes(data.mode)) {
+    mode = data.mode;
+    document.body.dataset.mode = mode;
+    document.querySelectorAll(".mode").forEach((x) =>
+      x.classList.toggle("active", x.dataset.mode === mode)
+    );
+  }
+}
+
+// ---------- Start the app (this must stay the LAST thing in the file) ----------
+loadSession();
+tick();
+setInterval(tick, 250);
